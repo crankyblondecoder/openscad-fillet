@@ -1,0 +1,275 @@
+group() {
+	multmatrix([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			fillet(r = 2, angle = 30, between = "all", edges = "both", chamfer = false, output = "result", $fn = 32, $fa = 12, $fs = 2, convexity = 10) {
+				group() {
+					multmatrix([[1, 0, 0, -8], [0, 1, 0, -8], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+						cube(size = [16, 16, 4], center = false);
+					}
+					cylinder($fn = 32, $fa = 12, $fs = 2, h = 12, r1 = 4, r2 = 4, center = false);
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 20], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			fillet(r = 1.5, angle = 30, between = "all", edges = "both", chamfer = false, output = "result", $fn = 32, $fa = 12, $fs = 2, convexity = 10) {
+				group() {
+					difference() {
+						multmatrix([[1, 0, 0, -8], [0, 1, 0, -8], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+							cube(size = [16, 16, 6], center = false);
+						}
+						multmatrix([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, -1], [0, 0, 0, 1]]) {
+							cylinder($fn = 32, $fa = 12, $fs = 2, h = 8, r1 = 4, r2 = 4, center = false);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 40], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			multmatrix([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 7], [0, 0, 0, 1]]) {
+				fillet(r = 3, angle = 30, between = "all", edges = "both", chamfer = false, output = "result", $fn = 32, $fa = 12, $fs = 2, convexity = 10) {
+					group() {
+						intersection() {
+							cube(size = [14, 30, 30], center = true);
+							cube(size = [30, 14, 30], center = true);
+							cube(size = [30, 30, 14], center = true);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 60], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			multmatrix([[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+				multmatrix([[1, 0, 0, -7], [0, 1, 0, -7], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+					fillet(r = 3, angle = 30, between = "all", edges = "both", chamfer = false, output = "result", $fn = 32, $fa = 12, $fs = 2, convexity = 10) {
+						group() {
+							cube(size = [3, 14, 14], center = false);
+							cube(size = [14, 3, 14], center = false);
+							cube(size = [14, 14, 3], center = false);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 0], [0, 1, 0, 20], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			fillet(r = 2, angle = 30, between = "all", edges = "both", chamfer = true, output = "result", $fn = 0, $fa = 12, $fs = 2, convexity = 10) {
+				group() {
+					multmatrix([[1, 0, 0, -8], [0, 1, 0, -8], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+						cube(size = [16, 16, 4], center = false);
+					}
+					cylinder($fn = 32, $fa = 12, $fs = 2, h = 12, r1 = 4, r2 = 4, center = false);
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 20], [0, 1, 0, 20], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			fillet(r = 1.5, angle = 30, between = "all", edges = "both", chamfer = true, output = "result", $fn = 0, $fa = 12, $fs = 2, convexity = 10) {
+				group() {
+					difference() {
+						multmatrix([[1, 0, 0, -8], [0, 1, 0, -8], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+							cube(size = [16, 16, 6], center = false);
+						}
+						multmatrix([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, -1], [0, 0, 0, 1]]) {
+							cylinder($fn = 32, $fa = 12, $fs = 2, h = 8, r1 = 4, r2 = 4, center = false);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 40], [0, 1, 0, 20], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			multmatrix([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 7], [0, 0, 0, 1]]) {
+				fillet(r = 3, angle = 30, between = "all", edges = "both", chamfer = true, output = "result", $fn = 0, $fa = 12, $fs = 2, convexity = 10) {
+					group() {
+						intersection() {
+							cube(size = [14, 30, 30], center = true);
+							cube(size = [30, 14, 30], center = true);
+							cube(size = [30, 30, 14], center = true);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 60], [0, 1, 0, 20], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			multmatrix([[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+				multmatrix([[1, 0, 0, -7], [0, 1, 0, -7], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+					fillet(r = 3, angle = 30, between = "all", edges = "both", chamfer = true, output = "result", $fn = 0, $fa = 12, $fs = 2, convexity = 10) {
+						group() {
+							cube(size = [3, 14, 14], center = false);
+							cube(size = [14, 3, 14], center = false);
+							cube(size = [14, 14, 3], center = false);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 0], [0, 1, 0, 40], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			fillet(r = 2, angle = 30, between = "all", edges = "both", chamfer = false, output = "add", $fn = 32, $fa = 12, $fs = 2, convexity = 10) {
+				group() {
+					multmatrix([[1, 0, 0, -8], [0, 1, 0, -8], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+						cube(size = [16, 16, 4], center = false);
+					}
+					cylinder($fn = 32, $fa = 12, $fs = 2, h = 12, r1 = 4, r2 = 4, center = false);
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 20], [0, 1, 0, 40], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			fillet(r = 1.5, angle = 30, between = "all", edges = "both", chamfer = false, output = "remove", $fn = 32, $fa = 12, $fs = 2, convexity = 10) {
+				group() {
+					difference() {
+						multmatrix([[1, 0, 0, -8], [0, 1, 0, -8], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+							cube(size = [16, 16, 6], center = false);
+						}
+						multmatrix([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, -1], [0, 0, 0, 1]]) {
+							cylinder($fn = 32, $fa = 12, $fs = 2, h = 8, r1 = 4, r2 = 4, center = false);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 40], [0, 1, 0, 40], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			multmatrix([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 7], [0, 0, 0, 1]]) {
+				fillet(r = 3, angle = 30, between = "all", edges = "both", chamfer = false, output = "remove", $fn = 32, $fa = 12, $fs = 2, convexity = 10) {
+					group() {
+						intersection() {
+							cube(size = [14, 30, 30], center = true);
+							cube(size = [30, 14, 30], center = true);
+							cube(size = [30, 30, 14], center = true);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 60], [0, 1, 0, 40], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			multmatrix([[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+				multmatrix([[1, 0, 0, -7], [0, 1, 0, -7], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+					fillet(r = 3, angle = 30, between = "all", edges = "both", chamfer = false, output = "both", $fn = 32, $fa = 12, $fs = 2, convexity = 10) {
+						group() {
+							cube(size = [3, 14, 14], center = false);
+							cube(size = [14, 3, 14], center = false);
+							cube(size = [14, 14, 3], center = false);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 0], [0, 1, 0, 60], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			fillet(r = 1, angle = 30, between = "all", edges = "concave", chamfer = false, output = "result", $fn = 32, $fa = 12, $fs = 2, convexity = 10) {
+				difference() {
+					group() {
+						multmatrix([[1, 0, 0, -8], [0, 1, 0, -8], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+							cube(size = [16, 16, 4], center = false);
+						}
+						cylinder($fn = 32, $fa = 12, $fs = 2, h = 12, r1 = 4, r2 = 4, center = false);
+					}
+					multmatrix([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, -1], [0, 0, 0, 1]]) {
+						cylinder($fn = 32, $fa = 12, $fs = 2, h = 20, r1 = 2, r2 = 2, center = false);
+					}
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 20], [0, 1, 0, 60], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			fillet(r = 1, angle = 30, between = "all", edges = "convex", chamfer = false, output = "result", $fn = 32, $fa = 12, $fs = 2, convexity = 10) {
+				difference() {
+					group() {
+						multmatrix([[1, 0, 0, -8], [0, 1, 0, -8], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+							cube(size = [16, 16, 4], center = false);
+						}
+						cylinder($fn = 32, $fa = 12, $fs = 2, h = 12, r1 = 4, r2 = 4, center = false);
+					}
+					multmatrix([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, -1], [0, 0, 0, 1]]) {
+						cylinder($fn = 32, $fa = 12, $fs = 2, h = 20, r1 = 2, r2 = 2, center = false);
+					}
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 40], [0, 1, 0, 60], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			fillet(r = 1, angle = 30, between = "nearest", edges = "both", chamfer = false, output = "result", $fn = 32, $fa = 12, $fs = 2, convexity = 10) {
+				group() {
+					union() {
+						multmatrix([[1, 0, 0, -8], [0, 1, 0, -8], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+							cube(size = [16, 16, 4], center = false);
+						}
+						cylinder($fn = 32, $fa = 12, $fs = 2, h = 12, r1 = 5, r2 = 5, center = false);
+					}
+					multmatrix([[1, 0, 0, 0], [0, 1, 0, -4], [0, 0, 1, 8], [0, 0, 0, 1]]) {
+						cube(size = [8, 8, 2], center = false);
+					}
+				}
+			}
+		}
+	}
+}
+group() {
+	multmatrix([[1, 0, 0, 60], [0, 1, 0, 60], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+		group() {
+			fillet(r = 1, angle = 30, between = "all", edges = "both", chamfer = false, output = "result", $fn = 32, $fa = 12, $fs = 2, convexity = 10) {
+				group() {
+					union() {
+						multmatrix([[1, 0, 0, -8], [0, 1, 0, -8], [0, 0, 1, 0], [0, 0, 0, 1]]) {
+							cube(size = [16, 16, 4], center = false);
+						}
+						cylinder($fn = 32, $fa = 12, $fs = 2, h = 12, r1 = 5, r2 = 5, center = false);
+					}
+					multmatrix([[1, 0, 0, 0], [0, 1, 0, -4], [0, 0, 1, 8], [0, 0, 0, 1]]) {
+						cube(size = [8, 8, 2], center = false);
+					}
+				}
+			}
+		}
+	}
+}
+
