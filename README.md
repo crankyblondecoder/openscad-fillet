@@ -38,7 +38,7 @@ tag `openscad-2026.11-RC1`.
 To build a version, follow the instructions in the `README.md` in its directory, but skip the steps for getting
 the source code and the git submodules: everything is already included.
 
-!!!IMPORTANT!!! The `fillet()` functionality requires the Manifold backend.
+**IMPORTANT** The `fillet()` functionality requires the Manifold backend.
 
 ## License
 
