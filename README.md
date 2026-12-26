@@ -17,7 +17,7 @@ fillet(r=2, $fn=48) {
 ## Why this fork exists
 
 OpenSCAD doesn't officially support a fillet feature like this one. This fork is only intended to facilitate
-its development until it does.
+its development until it does (which might never happen).
 
 It is not a replacement for OpenSCAD, doesn't compete with it, and isn't affiliated with or endorsed by the
 OpenSCAD project. For anything other than `fillet()`, please use [OpenSCAD itself](https://openscad.org/).
