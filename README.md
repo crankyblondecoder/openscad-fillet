@@ -14,6 +14,10 @@ fillet(r=2, $fn=48) {
 
 **[Read the `fillet()` documentation](doc/fillet.md)** for its parameters, more examples and known limits.
 
+## It can handle complex geometry
+
+https://github.com/user-attachments/assets/ccda8eb8-fffd-4832-af32-1c7157931579
+
 ## Why this fork exists
 
 OpenSCAD doesn't officially support a fillet feature like this one. This fork is only intended to facilitate
