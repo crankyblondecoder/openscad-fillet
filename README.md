@@ -16,7 +16,7 @@ fillet(r=2, $fn=48) {
 
 ## It can handle complex geometry
 
-https://github.com/user-attachments/assets/ccda8eb8-fffd-4832-af32-1c7157931579
+![A section of an intake manifold](doc/images/intake_manifold.png)
 
 ## Why this fork exists
 
