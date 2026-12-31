@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <set>
 #include <unordered_map>
@@ -99,11 +100,17 @@ void Mesh::absorbSteps(double width)
   const int num_tri = static_cast<int>(triangles.size());
   const double max_cos = std::cos(SMOOTH_ANGLE * M_PI / 180.0);
   absorbed.assign(num_tri, false);
-  step_width = width;
+  step_ends.assign(num_tri, {false, false, false});
+  struct Border {
+    int triangle, side;
+    int other;  // Triangle on the other side
+    double length;
+  };
   struct Change {
     std::vector<int> face;
+    std::vector<Vector3d> normals;
     int label;
-    Vector3d normal;
+    std::vector<Border> ends;
   };
   std::vector<Change> changes;
   std::vector<bool> seen(num_tri, false);
@@ -111,7 +118,7 @@ void Mesh::absorbSteps(double width)
     if (seen[start]) continue;
     seen[start] = true;
     std::vector<int> face = {start};
-    std::vector<std::pair<double, int>> border;  // Length, triangle on the other side
+    std::vector<Border> border;
     double area = 0, perimeter = 0;
     for (size_t i = 0; i < face.size(); i++) {
       const int t = face[i];
@@ -126,36 +133,84 @@ void Mesh::absorbSteps(double width)
         }
         const double length = (vertices[v[(k + 1) % 3]] - vertices[v[k]]).norm();
         perimeter += length;
-        if (other >= 0) border.emplace_back(length, other);
+        if (other >= 0) border.push_back({t, k, other, length});
       }
     }
     if (border.empty() || 2 * area > width * perimeter) continue;
-    const auto longest = std::max_element(border.begin(), border.end());
+
+    // A step can go around a curve, where each side consists of many short edges. So compare the total
+    // length along each object, and let every triangle continue the surface which is closest to it.
+    std::map<int, double> lengths;
+    for (const auto& item : border) lengths[labels[item.other]] += item.length;
+    const auto longest = std::max_element(
+      lengths.begin(), lengths.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
     // The ends of a step can touch anything
-    if (longest->first <= width) continue;
-    const Vector3d normal = normals[longest->second];
-    if (std::any_of(border.begin(), border.end(), [&](const auto& item) {
-          return item.first > 2 * width && normals[item.second].dot(normal) < max_cos;
-        })) {
-      continue;
+    if (longest->second <= width) continue;
+
+    Change change;
+    change.label = longest->first;
+    std::map<int, Vector3d> normal_of;
+    for (const int t : face) {
+      const auto& v = triangles[t];
+      const Vector3d center = (vertices[v[0]] + vertices[v[1]] + vertices[v[2]]) / 3;
+      std::pair<double, double> best = {std::numeric_limits<double>::infinity(), 0};
+      Vector3d normal = normals[t];
+      for (const auto& item : border) {
+        if (labels[item.other] != change.label) continue;
+        const auto& w = triangles[item.triangle];
+        const Vector3d& from = vertices[w[item.side]];
+        const Vector3d along = vertices[w[(item.side + 1) % 3]] - from;
+        const double squared = along.squaredNorm();
+        const double position =
+          squared > 0 ? std::clamp((center - from).dot(along) / squared, 0.0, 1.0) : 0.0;
+        // With equal distances, use the longest edge
+        const std::pair<double, double> candidate = {(from + along * position - center).norm(),
+                                                     -item.length};
+        if (candidate < best) {
+          best = candidate;
+          normal = normals[item.other];
+        }
+      }
+      normal_of[t] = normal;
+      change.normals.push_back(normal);
     }
-    changes.push_back({std::move(face), labels[longest->second], normal});
+
+    // It has to be smooth everywhere except at the ends
+    double sharp_length = 0;
+    bool sharp = false;
+    for (const auto& item : border) {
+      const bool bends = normals[item.other].dot(normal_of[item.triangle]) < max_cos;
+      if (bends) {
+        sharp_length += item.length;
+        sharp = sharp || item.length > 2 * width;
+      }
+      if (item.length <= 2 * width && (bends || lengths[labels[item.other]] <= 2 * width)) {
+        change.ends.push_back(item);
+      }
+    }
+    if (sharp || sharp_length > std::max(4 * width, perimeter / 4)) continue;
+    change.face = std::move(face);
+    changes.push_back(std::move(change));
   }
   for (const auto& change : changes) {
-    for (const int t : change.face) {
+    for (size_t i = 0; i < change.face.size(); i++) {
+      const int t = change.face[i];
       labels[t] = change.label;
-      normals[t] = change.normal;
+      normals[t] = change.normals[i];
       absorbed[t] = true;
+    }
+    for (const auto& end : change.ends) {
+      step_ends[end.triangle][end.side] = true;
+      for (int k = 0; k < 3; k++) {
+        if (neighbours[end.other][k] == end.triangle) step_ends[end.other][k] = true;
+      }
     }
   }
 }
 
 bool Mesh::isStepEnd(int triangle, int i) const
 {
-  const int other = neighbours[triangle][i];
-  if (absorbed.empty() || !(absorbed[triangle] || (other >= 0 && absorbed[other]))) return false;
-  const auto& v = triangles[triangle];
-  return (vertices[v[(i + 1) % 3]] - vertices[v[i]]).norm() <= 2 * step_width;
+  return !step_ends.empty() && step_ends[triangle][i];
 }
 
 void Mesh::mergeSmoothLabels(double angle)

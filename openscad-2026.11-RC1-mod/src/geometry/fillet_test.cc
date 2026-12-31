@@ -77,6 +77,21 @@ public:
     return geom->getManifold().Volume();
   }
 
+  /*!
+     The volume which fillet() adds to or removes from a shape. The pieces it returns for output="add"
+     and "remove" are larger, since they overlap the shape or stick out of it.
+   */
+  double added(const std::string& arguments, const std::string& shape)
+  {
+    return volume("difference(){fillet(" + arguments + ",output=\"add\")" + shape + "union()" + shape +
+                  "}");
+  }
+  double removed(const std::string& arguments, const std::string& shape)
+  {
+    return volume("intersection(){fillet(" + arguments + ",output=\"remove\")" + shape + "union()" +
+                  shape + "}");
+  }
+
   std::shared_ptr<const TrackedManifoldGeometry> track(const std::string& text)
   {
     return std::dynamic_pointer_cast<const TrackedManifoldGeometry>(
@@ -164,6 +179,29 @@ int numFolds(const manifold::Manifold& mani, double min_height = 0)
   return static_cast<int>(std::count_if(normals.begin(), normals.end(), [](const auto& item) {
     return item.second.size() == 2 && item.second[0].dot(item.second[1]) < -0.98;
   }));
+}
+
+/*!
+   Number of edges which aren't shared by exactly two triangles, when only looking at their position.
+   That's all there is in an STL file, so with any of these it isn't watertight.
+ */
+int numBadEdges(const manifold::Manifold& mani)
+{
+  const auto mesh = mani.GetMeshGL64();
+  using Position = std::array<double, 3>;
+  std::map<std::pair<Position, Position>, int> count;
+  const auto position = [&](size_t tri, int corner) {
+    const auto p = mesh.GetVertPos(mesh.triVerts[3 * tri + corner % 3]);
+    return Position{p.x, p.y, p.z};
+  };
+  for (size_t t = 0; t < mesh.NumTri(); t++) {
+    for (int k = 0; k < 3; k++) {
+      const auto a = position(t, k), b = position(t, k + 1);
+      count[{std::min(a, b), std::max(a, b)}]++;
+    }
+  }
+  return static_cast<int>(
+    std::count_if(count.begin(), count.end(), [](const auto& item) { return item.second != 2; }));
 }
 
 const std::string L_SHAPE = "{cube([20,20,5]);cube([5,20,20]);}";
@@ -286,9 +324,8 @@ TEST_CASE("fillet nearest ignores edges inside a group", "[geometry][fillet]")
 {
   const std::string code = "union()" + L_SHAPE + "translate([12,5,2])cube(8);";
   Script script;
-  const double all = script.volume("fillet(r=1,output=\"add\",$fn=100){" + code + "}");
-  const double nearest =
-    script.volume("fillet(r=1,output=\"add\",between=\"nearest\",$fn=100){" + code + "}");
+  const double all = script.added("r=1,$fn=100", "{" + code + "}");
+  const double nearest = script.added("r=1,between=\"nearest\",$fn=100", "{" + code + "}");
   CHECK(nearest > 0);
   // The difference is the inside corner of the L
   CHECK_THAT(all - nearest, WithinRel((1 - M_PI / 4) * 20, 0.02));
@@ -300,29 +337,26 @@ TEST_CASE("fillet volumes", "[geometry][fillet]")
   const double area = 4 * (1 - M_PI / 4);  // r = 2
   SECTION("Concave")
   {
-    CHECK_THAT(script.volume("fillet(r=2,output=\"add\",$fn=100)" + L_SHAPE),
-               WithinRel(area * 20, 5e-3));
-    CHECK_THAT(script.volume("fillet(r=2,output=\"add\",chamfer=true)" + L_SHAPE),
-               WithinRel(2.0 * 20, 1e-3));
+    CHECK_THAT(script.added("r=2,$fn=100", L_SHAPE), WithinRel(area * 20, 5e-3));
+    CHECK_THAT(script.added("r=2,chamfer=true", L_SHAPE), WithinRel(2.0 * 20, 1e-3));
   }
   SECTION("Convex")
   {
     // The rim of a square: Four edges with mitred corners, so each cross section stays a square
     const std::string shape = "difference(){cube(20);translate([-1,-1,10])cube(22);}";
     const double square = 20 * 20 * 2;
-    CHECK_THAT(script.volume("fillet(r=2,output=\"remove\",chamfer=true)" + shape),
+    CHECK_THAT(script.removed("r=2,chamfer=true", shape),
                WithinRel(square - (std::pow(20, 3) - std::pow(16, 3)) / 6, 1e-3));
     // With w(t) = 2 - sqrt(4 - t^2), this is the integral of 20^2 - (20 - 2w)^2 for t from 0 to 2
     const double w2 = 16 - 4 * M_PI - 8.0 / 3;
-    CHECK_THAT(script.volume("fillet(r=2,output=\"remove\",$fn=100)" + shape),
-               WithinRel(80 * area - 4 * w2, 5e-3));
+    CHECK_THAT(script.removed("r=2,$fn=100", shape), WithinRel(80 * area - 4 * w2, 5e-3));
   }
   SECTION("Around a hole")
   {
     // Pappus: the centroid of a chamfer's triangle is r/3 from the wall
-    CHECK_THAT(script.volume("fillet(r=1,output=\"remove\",chamfer=true)difference(){"
-                             "translate([-10,-10,0])cube([20,20,5]);"
-                             "translate([0,0,-1])cylinder(r=5,h=10,$fn=200);}"),
+    CHECK_THAT(script.removed("r=1,chamfer=true",
+                              "difference(){translate([-10,-10,0])cube([20,20,5]);"
+                              "translate([0,0,-1])cylinder(r=5,h=10,$fn=200);}"),
                WithinRel(2 * 0.5 * 2 * M_PI * (5 + 1.0 / 3), 5e-3));
   }
 }
@@ -340,14 +374,15 @@ TEST_CASE("fillet edges and output", "[geometry][fillet]")
   };
   Script script;
   const double body = script.volume(shape);
-  const double added = script.volume(fillet("both", "add"));
-  const double removed = script.volume(fillet("both", "remove"));
+  const std::string arguments = "r=1,chamfer=" + chamfer + ",$fn=32";
+  const double added = script.added(arguments, shape);
+  const double removed = script.removed(arguments, shape);
   CHECK(added > 1);
   CHECK(removed > 1);
   CHECK_THAT(script.volume(fillet("both", "result")), WithinAbs(body + added - removed, 1e-3));
   CHECK_THAT(script.volume(fillet("both", "both")), WithinAbs(added + removed, 1e-3));
-  CHECK_THAT(script.volume(fillet("concave", "add")), WithinAbs(added, 1e-6));
-  CHECK_THAT(script.volume(fillet("convex", "remove")), WithinAbs(removed, 1e-6));
+  CHECK_THAT(script.added(arguments + ",edges=\"concave\"", shape), WithinAbs(added, 1e-6));
+  CHECK_THAT(script.removed(arguments + ",edges=\"convex\"", shape), WithinAbs(removed, 1e-6));
   CHECK_THAT(script.volume(fillet("concave", "result")), WithinAbs(body + added, 1e-3));
   CHECK_THAT(script.volume(fillet("convex", "result")), WithinAbs(body - removed, 1e-3));
 
@@ -355,6 +390,31 @@ TEST_CASE("fillet edges and output", "[geometry][fillet]")
   CHECK_THAT(script.messages, ContainsSubstring("always empty"));
   CHECK(script.volume(fillet("concave", "remove")) == 0);
   CHECK_THAT(script.messages, ContainsSubstring("always empty"));
+}
+
+TEST_CASE("fillet pieces can be combined with the shape", "[geometry][fillet]")
+{
+  // Curved surfaces in many directions, meeting each other at all kinds of angles
+  const std::string base =
+    "$fn=64;module shape(){difference(){union(){translate([-20,-15,0])cube([40,30,5]);"
+    "cylinder(r1=9,r2=7,h=25);translate([0,-3,0])cube([18,6,15]);"
+    "translate([0,0,12])rotate([60,0,20])cylinder(r=4,h=18);}"
+    "translate([-13,0,-1])cylinder(r=4,h=8);}}";
+  const std::string radius = GENERATE("1", "1.5", "2");
+  CAPTURE(radius);
+  Script script;
+  const auto check = [&](const std::string& separate, const std::string& edges) {
+    CAPTURE(edges);
+    const auto combined = script.eval(base + separate);
+    REQUIRE(combined);
+    CHECK(script.messages.empty());
+    CHECK(numBadEdges(combined->getManifold()) == 0);
+    CHECK_THAT(script.volume(base + "fillet(r=" + radius + ",edges=\"" + edges + "\")shape();"),
+               WithinRel(combined->getManifold().Volume(), 1e-6));
+  };
+  check("shape();fillet(r=" + radius + ",edges=\"concave\",output=\"add\")shape();", "concave");
+  check("difference(){shape();fillet(r=" + radius + ",edges=\"convex\",output=\"remove\")shape();}",
+        "convex");
 }
 
 TEST_CASE("fillet corners", "[geometry][fillet]")
@@ -379,15 +439,15 @@ TEST_CASE("fillet corners", "[geometry][fillet]")
     const std::string shape = "{cube([5,30,30]);cube([30,5,30]);cube([30,30,5]);}";
     // Three edges up to the resting sphere, and the corner of a cube outside of the sphere
     const double expected = 3 * 4 * (1 - M_PI / 4) * 23 + 8 * (1 - M_PI / 6);
-    CHECK_THAT(script.volume("fillet(r=2,output=\"add\",$fn=64)" + shape), WithinRel(expected, 0.01));
+    CHECK_THAT(script.added("r=2,$fn=64", shape), WithinRel(expected, 0.01));
   }
   SECTION("Mixed corner")
   {
     const std::string shape =
       "{cube([20,20,5]);translate([-5,-5,0])cube([15,15,15]);translate([5,5,0])cube([20,10,10]);}";
     const double body = script.volume("union()" + shape);
-    const double added = script.volume("fillet(r=1,output=\"add\")" + shape);
-    const double removed = script.volume("fillet(r=1,output=\"remove\")" + shape);
+    const double added = script.added("r=1", shape);
+    const double removed = script.removed("r=1", shape);
     CHECK(added > 0);
     CHECK_THAT(script.volume("fillet(r=1)" + shape), WithinAbs(body + added - removed, 0.05));
   }
@@ -402,7 +462,7 @@ TEST_CASE("fillet rolls around corners with very different angles", "[geometry][
   INFO(shape);
   Script script;
   const double body = script.volume("union()" + shape);
-  const double added = script.volume("fillet(r=1,output=\"add\",$fn=32)" + shape);
+  const double added = script.added("r=1,$fn=32", shape);
   CHECK(script.messages.empty());
   CHECK(added > 0);
   CHECK_THAT(script.volume("fillet(r=1,$fn=32)" + shape), WithinAbs(body + added, 1e-3));
@@ -475,9 +535,17 @@ TEST_CASE("fillet mounting plate with bosses and webs", "[geometry][fillet]")
   CHECK(numFolds(solid->getManifold()) == 0);
 
   const double body = script.volume(settings + shape + "plate();");
-  const double added = script.volume(settings + shape + fillet + ",output=\"add\")plate();");
+  const double added =
+    script.volume(settings + shape + "difference(){" + fillet + ",output=\"add\")plate();plate();}");
   CHECK(added > 0);
   CHECK_THAT(solid->getManifold().Volume(), WithinAbs(body + added, 1e-2));
+
+  // Adding only the fillets to the finished plate gives the same shape, which must be watertight as well
+  const auto separate = script.eval(settings + shape + "difference(){plate();holes();}" + fillet +
+                                    ",output=\"add\")plate();");
+  REQUIRE(separate);
+  CHECK(numBadEdges(separate->getManifold()) == 0);
+  CHECK(separate->getManifold().Genus() == 5);
 
   // The holes run through the bosses, close to the fillets
   const auto drilled = script.eval(settings + shape + "difference(){" + fillet + ")plate();holes();}");
@@ -516,6 +584,37 @@ TEST_CASE("fillet continues between smoothly connected objects", "[geometry][fil
   REQUIRE(solid);
   CHECK(solid->getManifold().Genus() == 0);
   CHECK(numFolds(solid->getManifold()) == 0);
+}
+
+TEST_CASE("fillet ignores tiny steps around a curve", "[geometry][fillet]")
+{
+  // Two cones meeting at a shallow angle. The upper one starts slightly inside the lower one, and is a
+  // little wider there, which leaves a narrow ledge all the way around.
+  const std::string shape =
+    "{cylinder(r1=30,r2=20,h=50,$fn=128);translate([0,0,49.99])cylinder(r1=20.01,r2=22,h=50,$fn=128);}";
+  Script script;
+  const double body = script.volume("union()" + shape);
+
+  // The ledge itself is sharp, but doesn't count
+  CHECK_THAT(script.volume("fillet(r=20)" + shape), WithinRel(body, 1e-9));
+  CHECK_THAT(script.messages, ContainsSubstring("found no edges to fillet"));
+
+  // Also when the edges of the facets are shorter than the largest step which is ignored
+  for (const double r : {20, 200, 600}) {
+    CAPTURE(r);
+    const std::string args = "(angle=5,$fn=360,r=" + std::to_string(r);
+    const auto solid = script.eval("fillet" + args + ")" + shape);
+    CHECK(script.messages.empty());
+    REQUIRE(solid);
+    CHECK(solid->getManifold().Genus() == 0);
+    CHECK(numFolds(solid->getManifold(), 1e-3) == 0);
+    // The profile's area is r^2 * (tan(a/2) - a/2). It's further out than the edge for large radii.
+    const double angle = std::atan(10.0 / 50) + std::atan(1.99 / 50);
+    const double expected = r * r * (std::tan(angle / 2) - angle / 2) * 2 * M_PI * 20;
+    const double added = script.added(args.substr(1), shape);
+    CHECK_THAT(added, WithinRel(expected, 0.2));
+    CHECK_THAT(solid->getManifold().Volume(), WithinRel(body + added, 1e-4));
+  }
 }
 
 TEST_CASE("fillet rolls over an edge right next to a corner", "[geometry][fillet]")

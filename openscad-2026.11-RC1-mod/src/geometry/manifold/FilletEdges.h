@@ -37,7 +37,7 @@ struct Mesh {
   std::vector<int> labels;
   std::vector<uint32_t> originalIDs;
   std::vector<bool> absorbed;  // Triangles changed by absorbSteps()
-  double step_width = 0;
+  std::vector<std::array<bool, 3>> step_ends;  // For each side of each triangle, see isStepEnd()
 };
 
 /*!

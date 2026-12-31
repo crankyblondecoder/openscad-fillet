@@ -137,9 +137,10 @@ struct Path {
   std::vector<Node> nodes;
   std::array<bool, 2> has_corner = {false, false};
   std::vector<manifold::Manifold> pieces;
+  std::vector<int> groups;      // For each piece. Those of one segment have the same number
   std::vector<Vector3d> clear;  // Centers of spheres which have to be free of any pieces
   manifold::Manifold merged;    // All pieces together
-  std::vector<uint32_t> ids;  // Of all pieces
+  std::vector<uint32_t> ids;    // Of all pieces
   bool failed = false;
 };
 
@@ -856,6 +857,122 @@ bool isSimplePolygon(const Vector3d *points, int size, const Vector3d& normal)
   return true;
 }
 
+/*!
+   Removes disconnected parts of the surface. The function gets the volume of each part, which is
+   negative for a void, the largest volume of all parts, and whether any of its surface has one of the
+   given IDs.
+ */
+template <class Function>
+manifold::Manifold removeParts(const manifold::Manifold& mani, const std::vector<uint32_t>& ids,
+                               const Function& isUnwanted)
+{
+  const auto mesh = mani.GetMeshGL64();
+  std::vector<int> parent(mesh.NumVert());
+  for (size_t i = 0; i < parent.size(); i++) parent[i] = static_cast<int>(i);
+  const auto find = [&parent](int i) {
+    while (parent[i] != i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  const size_t num_tri = mesh.NumTri();
+  for (size_t t = 0; t < num_tri; t++) {
+    const auto v = mesh.GetTriVerts(t);
+    parent[find(static_cast<int>(v[0]))] = find(static_cast<int>(v[1]));
+    parent[find(static_cast<int>(v[1]))] = find(static_cast<int>(v[2]));
+  }
+  // Relative to a vertex of each part, for precision
+  std::map<int, double> volumes;
+  std::set<int> has_id;
+  for (size_t t = 0; t < num_tri; t++) {
+    const auto v = mesh.GetTriVerts(t);
+    const int part = find(static_cast<int>(v[0]));
+    const auto origin = mesh.GetVertPos(part);
+    volumes[part] +=
+      linalg::dot(mesh.GetVertPos(v[0]) - origin,
+                  linalg::cross(mesh.GetVertPos(v[1]) - origin, mesh.GetVertPos(v[2]) - origin)) /
+      6;
+  }
+  for (size_t run = 0; run + 1 < mesh.runIndex.size(); run++) {
+    if (std::find(ids.begin(), ids.end(), mesh.runOriginalID[run]) == ids.end()) continue;
+    for (size_t t = mesh.runIndex[run] / 3; t < mesh.runIndex[run + 1] / 3; t++) {
+      has_id.insert(find(static_cast<int>(mesh.triVerts[3 * t])));
+    }
+  }
+  double largest = 0;
+  for (const auto& item : volumes) largest = std::max(largest, std::abs(item.second));
+  std::set<int> unwanted;
+  for (const auto& item : volumes) {
+    if (isUnwanted(item.second, largest, has_id.count(item.first) > 0)) unwanted.insert(item.first);
+  }
+  if (unwanted.empty()) return mani;
+
+  manifold::MeshGL64 result = mesh;
+  result.triVerts.clear();
+  result.faceID.clear();
+  size_t run = 0;
+  for (size_t t = 0; t < num_tri; t++) {
+    while (run < mesh.runIndex.size() && mesh.runIndex[run] <= 3 * t) {
+      result.runIndex[run++] = result.triVerts.size();
+    }
+    const auto v = mesh.GetTriVerts(t);
+    if (unwanted.count(find(static_cast<int>(v[0]))) > 0) continue;
+    for (const int i : {0, 1, 2}) result.triVerts.push_back(v[i]);
+    if (!mesh.faceID.empty()) result.faceID.push_back(mesh.faceID[t]);
+  }
+  while (run < mesh.runIndex.size()) result.runIndex[run++] = result.triVerts.size();
+  if (result.triVerts.empty()) return {};
+  const manifold::Manifold cleaned(result);
+  return cleaned.Status() == manifold::Manifold::Error::NoError ? cleaned : mani;
+}
+
+/*! Number of edges which are shared by more than two triangles, when only looking at their position. */
+int numPinchedEdges(const manifold::Manifold& mani)
+{
+  const auto mesh = mani.GetMeshGL64();
+  using Position = std::array<double, 3>;
+  std::map<Position, int> index_of;
+  std::vector<int> index(mesh.NumVert());
+  for (size_t i = 0; i < index.size(); i++) {
+    const auto p = mesh.GetVertPos(i);
+    index[i] = index_of.insert({{p.x, p.y, p.z}, static_cast<int>(index_of.size())}).first->second;
+  }
+  std::vector<std::pair<int, int>> edges;
+  for (size_t t = 0; t < mesh.NumTri(); t++) {
+    const auto v = mesh.GetTriVerts(t);
+    // Each edge is used once in each direction
+    for (const int k : {0, 1, 2}) edges.emplace_back(index[v[k]], index[v[(k + 1) % 3]]);
+  }
+  std::sort(edges.begin(), edges.end());
+  int result = 0;
+  for (size_t i = 1; i < edges.size(); i++) result += edges[i] == edges[i - 1];
+  return result;
+}
+
+/*!
+   Merges all pieces of a path. When many thin pieces share their faces, this can leave tiny voids and
+   flat specks. If these are just below the surface, the result has edges shared by four triangles, which
+   isn't watertight after export. The pieces never enclose a real void, so only keep the solid parts.
+   Gaps which aren't closed can remain. Where these appear depends on the order of merging, so if there
+   are any, also try merging the pieces of each segment first.
+ */
+manifold::Manifold mergePieces(const std::vector<manifold::Manifold>& pieces,
+                               const std::vector<int>& groups)
+{
+  const auto merge = [](const std::vector<manifold::Manifold>& operands) {
+    return removeParts(manifold::Manifold::BatchBoolean(operands, manifold::OpType::Add), {},
+                       [](double volume, double largest, bool) { return volume < 1e-9 * largest; });
+  };
+  const auto result = merge(pieces);
+  const int pinched = numPinchedEdges(result);
+  if (pinched == 0) return result;
+
+  std::map<int, std::vector<manifold::Manifold>> by_group;
+  for (size_t i = 0; i < pieces.size(); i++) by_group[groups[i]].push_back(pieces[i]);
+  std::vector<manifold::Manifold> merged;
+  for (const auto& item : by_group) merged.push_back(merge(item.second));
+  const auto alternative = merge(merged);
+  return numPinchedEdges(alternative) < pinched ? alternative : result;
+}
+
 /*! Connects the profiles of all stations, giving one or more pieces which are added to the path. */
 bool Builder::makeTube(Path& path, const std::vector<Station>& stations, bool closed,
                        std::array<bool, 2> extend) const
@@ -969,7 +1086,10 @@ bool Builder::makeTube(Path& path, const std::vector<Station>& stations, bool cl
       }
     }
     const auto piece = makeManifold(points, triangles);
-    if (piece) path.pieces.push_back(*piece);
+    if (piece) {
+      path.pieces.push_back(*piece);
+      path.groups.push_back(path.groups.empty() ? 0 : path.groups.back() + 1);
+    }
     return piece.has_value();
   };
 
@@ -984,6 +1104,7 @@ bool Builder::makeTube(Path& path, const std::vector<Station>& stations, bool cl
       continue;
     }
     // Use the convex hull of each slice instead
+    const int group = path.groups.empty() ? 0 : path.groups.back() + 1;
     const int a = s * size, b = ((s + 1) % count) * size;
     for (int i = 1; i + 1 < size; i++) {
       std::vector<manifold::vec3> points;
@@ -991,7 +1112,9 @@ bool Builder::makeTube(Path& path, const std::vector<Station>& stations, bool cl
         points.emplace_back(vertices[k][0], vertices[k][1], vertices[k][2]);
       }
       auto hull = manifold::Manifold::Hull(points);
-      if (!hull.IsEmpty()) path.pieces.push_back(std::move(hull));
+      if (hull.IsEmpty()) continue;
+      path.pieces.push_back(std::move(hull));
+      path.groups.push_back(group);
     }
     s++;
   }
@@ -1210,64 +1333,10 @@ manifold::Manifold Builder::clearSpheres(const manifold::Manifold& pieces, bool 
 manifold::Manifold removeDust(const manifold::Manifold& mani, const std::vector<uint32_t>& fillet_ids,
                               double min_volume)
 {
-  auto mesh = mani.GetMeshGL64();
-  std::vector<int> parent(mesh.NumVert());
-  for (size_t i = 0; i < parent.size(); i++) parent[i] = static_cast<int>(i);
-  const auto find = [&parent](int i) {
-    while (parent[i] != i) i = parent[i] = parent[parent[i]];
-    return i;
-  };
-  const size_t num_tri = mesh.NumTri();
-  for (size_t t = 0; t < num_tri; t++) {
-    const auto v = mesh.GetTriVerts(t);
-    parent[find(static_cast<int>(v[0]))] = find(static_cast<int>(v[1]));
-    parent[find(static_cast<int>(v[1]))] = find(static_cast<int>(v[2]));
-  }
-  // Relative to a vertex of each part, for precision
-  std::map<int, double> volumes;
-  std::set<int> has_fillet;
-  for (size_t t = 0; t < num_tri; t++) {
-    const auto v = mesh.GetTriVerts(t);
-    const int part = find(static_cast<int>(v[0]));
-    const auto origin = mesh.GetVertPos(part);
-    volumes[part] +=
-      linalg::dot(mesh.GetVertPos(v[0]) - origin,
-                  linalg::cross(mesh.GetVertPos(v[1]) - origin, mesh.GetVertPos(v[2]) - origin)) /
-      6;
-  }
-  for (size_t run = 0; run + 1 < mesh.runIndex.size(); run++) {
-    if (std::find(fillet_ids.begin(), fillet_ids.end(), mesh.runOriginalID[run]) == fillet_ids.end()) {
-      continue;
-    }
-    for (size_t t = mesh.runIndex[run] / 3; t < mesh.runIndex[run + 1] / 3; t++) {
-      has_fillet.insert(find(static_cast<int>(mesh.triVerts[3 * t])));
-    }
-  }
-  const auto isDust = [&](int part) {
-    return std::abs(volumes[part]) < min_volume && has_fillet.count(part) > 0;
-  };
-  if (std::none_of(volumes.begin(), volumes.end(),
-                   [&](const auto& item) { return isDust(item.first); })) {
-    return mani;
-  }
-
-  manifold::MeshGL64 result = mesh;
-  result.triVerts.clear();
-  result.faceID.clear();
-  size_t run = 0;
-  for (size_t t = 0; t < num_tri; t++) {
-    while (run < mesh.runIndex.size() && mesh.runIndex[run] <= 3 * t) {
-      result.runIndex[run++] = result.triVerts.size();
-    }
-    const auto v = mesh.GetTriVerts(t);
-    if (isDust(find(static_cast<int>(v[0])))) continue;
-    for (const int i : {0, 1, 2}) result.triVerts.push_back(v[i]);
-    if (!mesh.faceID.empty()) result.faceID.push_back(mesh.faceID[t]);
-  }
-  while (run < mesh.runIndex.size()) result.runIndex[run++] = result.triVerts.size();
-  if (result.triVerts.empty()) return {};
-  const manifold::Manifold cleaned(result);
-  return cleaned.Status() == manifold::Manifold::Error::NoError ? cleaned : mani;
+  return removeParts(mani, fillet_ids, [&](double volume, double largest, bool has_fillet) {
+    // With a large radius on a shallow edge, the limit can exceed the volume of the whole object
+    return has_fillet && std::abs(volume) < std::min(min_volume, 1e-3 * largest);
+  });
 }
 
 /*! Whether the pieces of a path are part of the requested output. */
@@ -1368,8 +1437,11 @@ Result Builder::build()
         })) {
       continue;
     }
-    auto& pieces = paths[corner.ends[0].first].pieces;
-    pieces.insert(pieces.end(), corner.pieces.begin(), corner.pieces.end());
+    auto& path = paths[corner.ends[0].first];
+    for (const auto& piece : corner.pieces) {
+      path.pieces.push_back(piece);
+      path.groups.push_back(path.groups.empty() ? 0 : path.groups.back() + 1);
+    }
   }
 
   // There can be thousands of tiny overlapping pieces. Merge those of each path first, since they're
@@ -1381,8 +1453,7 @@ Result Builder::build()
       const auto piece_ids = piece.GetMeshGL64().runOriginalID;
       path.ids.insert(path.ids.end(), piece_ids.begin(), piece_ids.end());
     }
-    path.merged = manifold::Manifold::BatchBoolean(path.pieces, manifold::OpType::Add);
-    path.merged.Status();  // Forces evaluation
+    path.merged = mergePieces(path.pieces, path.groups);
   });
 
   std::vector<manifold::Manifold> added, removed;
@@ -1418,8 +1489,11 @@ Result Builder::build()
     if (!removed.empty()) output -= remove;
     if (!added.empty()) output += add;
     break;
-  case FilletNode::Output::ADD:    output = add - original; break;
-  case FilletNode::Output::REMOVE: output = remove ^ original; break;
+  // These are meant to be combined with the object again. Trimming them exactly at its surface would
+  // make that a boolean operation on almost coincident surfaces, and the result isn't watertight. So let
+  // them keep their margins, which overlap the object, or stick out of it.
+  case FilletNode::Output::ADD:    output = add; break;
+  case FilletNode::Output::REMOVE: output = remove; break;
   case FilletNode::Output::BOTH:   output = (add - original) + (remove ^ original); break;
   }
   output.Status();

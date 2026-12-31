@@ -136,6 +136,13 @@ color("red") fillet(r=2, output="add") part();
 
 ![The post on a plate, with a red fillet](images/output.png)
 
+To let them join up properly, `"add"` overlaps the objects slightly, and `"remove"` sticks out of them slightly.
+The overlap is about 1% of `r`. `"both"` is for display: its pieces end exactly at the surface, so don't
+combine it with the objects.
+
+`"add"` can fill the edge of a hole which passes this close to a fillet. If so, cut the hole after adding the
+fillets.
+
 Here `$fn` is set for the whole file. Setting it only on `fillet()` would make a fillet for a smoother cylinder
 than the one which is drawn.
 
