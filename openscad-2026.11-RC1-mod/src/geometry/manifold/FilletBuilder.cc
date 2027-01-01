@@ -57,9 +57,15 @@ namespace {
 constexpr double MARGIN = 0.01;          // Relative to the size of the profile
 constexpr double OVERLAP = 1e-4;         // Relative to the radius
 constexpr double CLEARANCE = 2e-3;       // Relative to the radius. Hides the facets of the sphere
+constexpr int MAX_CLEAR_SEGMENTS = 200;  // There can be many spheres. Accurate to well below CLEARANCE
 constexpr double STEP_WIDTH = 1e-3;      // Relative to the radius. Must be well below MARGIN
 constexpr int CURVED_SIDE_SEGMENTS = 6;  // Used for profile sides following curved surfaces
 constexpr int MAX_SUBDIVISION = 4;
+// Cosine of half the angle between the normals at an edge. Below KNIFE_EDGE, the surfaces form such a
+// narrow wedge that the sphere only fits if they curve away from each other. Below MIN_KNIFE_EDGE, the
+// direction of the wedge isn't known well enough.
+constexpr double KNIFE_EDGE = 0.08;
+constexpr double MIN_KNIFE_EDGE = 1e-3;
 
 double degrees(double radians)
 {
@@ -169,7 +175,7 @@ private:
   Patch makePatch(const std::vector<int>& seeds, const Vector3d& around, double reach,
                   double sign) const;
   Contact closest(const Patch& patch, const Vector3d& p) const;
-  bool isCovered(int triangle, const Vector3d& p, double sign) const;
+  bool isCovered(int triangle, const Vector3d& p, const Vector3d& center, double sign) const;
   std::optional<Vector3d> solve(const std::vector<const Patch *>& patches, const Vector3d& edge,
                                 const Vector3d& tangent, double sign,
                                 const std::optional<Vector3d>& start = {}) const;
@@ -315,7 +321,7 @@ Contact Builder::closest(const Patch& patch, const Vector3d& p) const
       result.triangle = t;
     }
   }
-  if (isCovered(result.triangle, result.point, patch.sign)) {
+  if (isCovered(result.triangle, result.point, p, patch.sign)) {
     const Vector3d& n = mesh.normals[result.triangle];
     result.point = p - n * n.dot(p - mesh.vertices[mesh.triangles[result.triangle][0]]);
   }
@@ -323,11 +329,11 @@ Contact Builder::closest(const Patch& patch, const Vector3d& p) const
 }
 
 /*!
-   Whether p, a point on the given triangle, is where its surface continues underneath another object.
-   There, we act as if the surface just goes on. In contrast, the sphere can roll over the edge where a
-   surface really ends.
+   Whether p, the point on the given triangle closest to center, is where its surface continues
+   underneath another object. There, we act as if the surface just goes on. In contrast, the sphere can
+   roll over the edge where a surface really ends.
  */
-bool Builder::isCovered(int triangle, const Vector3d& p, double sign) const
+bool Builder::isCovered(int triangle, const Vector3d& p, const Vector3d& center, double sign) const
 {
   const auto& v = mesh.triangles[triangle];
   for (int i = 0; i < 3; i++) {
@@ -337,6 +343,10 @@ bool Builder::isCovered(int triangle, const Vector3d& p, double sign) const
     const Vector3d ab = mesh.vertices[v[(i + 1) % 3]] - a;
     const double length = ab.norm();
     if (length == 0 || (p - a).cross(ab).norm() / length > 1e-7 * r) continue;
+    // The other object can touch the edge where the surface ends in a single point. If the center is
+    // beyond that edge, the other object is on the opposite side.
+    const Vector3d across = ab.cross(mesh.normals[triangle]) / length;
+    if ((center - p).dot(across) < -1e-7 * r) continue;
     const double convexity = mesh.normals[triangle].cross(mesh.normals[other]).dot(ab) / length;
     if (convexity * sign > -0.01) return true;
   }
@@ -371,6 +381,8 @@ std::optional<Vector3d> Builder::solve(const std::vector<const Patch *>& patches
   }
   Vector3d step;
   if (!solveStep(step)) return {};
+  // In a narrow wedge, the position for planar surfaces is too far away to be a useful first guess
+  if (patches.size() == 2 && step.norm() > r / KNIFE_EDGE) step *= 2 * r / step.norm();
   Vector3d center = start ? *start : Vector3d(edge + step);
 
   // Newton's method, taking shorter steps if we're not getting closer. That happens because the surfaces
@@ -433,8 +445,8 @@ bool Builder::setProfile(Station& station, const std::array<const Patch *, 2>& p
 
   const Vector3d& n0 = patches[0]->normal;
   const Vector3d& n1 = patches[1]->normal;
-  const double cosine = n0.dot(n1);
-  if (cosine < -0.98) return false;
+  const double half = std::sqrt(std::max((1 + n0.dot(n1)) / 2, 0.0));
+  if (half < MIN_KNIFE_EDGE) return false;
 
   std::array<std::vector<Vector3d>, 2> sides;
   for (int side = 0; side < 2; side++) {
@@ -454,7 +466,9 @@ bool Builder::setProfile(Station& station, const std::array<const Patch *, 2>& p
   }
 
   station.profile.clear();
-  station.profile.push_back(station.edge + sign * margin * (n0 + n1) / (1 + cosine));
+  // In a narrow wedge, the point having the full margin on both sides would be too far behind the edge
+  station.profile.push_back(station.edge +
+                            sign * margin * (n0 + n1) / (2 * half * std::max(half, KNIFE_EDGE)));
   station.profile.insert(station.profile.end(), sides[0].begin(), sides[0].end());
   station.profile.push_back(station.contact_margin[0]);
   // Starting just past the surface avoids creating edges which almost coincide with it
@@ -483,14 +497,15 @@ std::optional<Station> Builder::makeStation(const Vector3d& edge, const Vector3d
   // Distance from the edge to the center for planar surfaces, to know how far we need to look
   const Patch l = makePatch(left, edge, 0, sign), r0 = makePatch(right, edge, 0, sign);
   const double half = std::sqrt(std::max((1 + l.normal.dot(r0.normal)) / 2, 0.0));
-  if (half < 0.08) return {};  // Knife edge
-  const double reach = 2 * r / half + 2 * r;
+  if (half < MIN_KNIFE_EDGE) return {};
+  const double reach = 2 * r / std::max(half, KNIFE_EDGE) + 2 * r;
   const Patch left_patch = makePatch(left, edge, reach, sign);
   const Patch right_patch = makePatch(right, edge, reach, sign);
 
   const auto center = move ? solve({&left_patch, &right_patch}, edge, (*move)[1], sign, (*move)[0])
                            : solve({&left_patch, &right_patch}, edge, tangent, sign);
   if (!center) return {};
+  if (half < KNIFE_EDGE && (*center - edge).norm() > r / KNIFE_EDGE) return {};
   Station station;
   station.edge = edge;
   station.tangent = tangent;
@@ -620,24 +635,30 @@ bool Builder::makeCorner(Corner& corner, int vertex)
     // At an outwards bend, there's a whole range of positions where the closest point is the node itself
     const bool at_far = (far.position - best_point).norm() < 1e-3 * r;
     if (at_far && best_segment + 2 >= count) return false;
-    if ((best_point - position).norm() < 1e-3 * r) return false;
+    // If the chain follows a curve, the sphere can come to rest past its end. It then has to roll around
+    // the corner itself to get there.
+    const bool at_vertex = !at_far && (best_point - position).norm() < 1e-3 * r;
 
     Station station;
-    station.edge = at_far ? far.position : best_point;
+    station.edge = at_far ? far.position : at_vertex ? position : best_point;
     station.tangent = end.second ? far.out : far.in;
     station.center = *center;
     station.contact = {contacts[path.chain.leftLabel], contacts[path.chain.rightLabel]};
-    if (at_far) {
+    if (at_far || at_vertex) {
       // The sphere moves across the plane through its center and contacts
       const Vector3d normal =
         (station.contact[0] - *center).cross(station.contact[1] - *center).normalized();
-      station.tangent = normal.dot(far.in + far.out) < 0 ? Vector3d(-normal) : normal;
+      const Vector3d along = at_far ? Vector3d(far.in + far.out) : station.tangent;
+      station.tangent = normal.dot(along) < 0 ? Vector3d(-normal) : normal;
     }
     if (!setProfile(station, {&patches[path.chain.leftLabel], &patches[path.chain.rightLabel]}, sign,
                     false)) {
       return false;
     }
-    const bool at_bend = at_far && angleBetween(far.in, far.out) > SMOOTH_ANGLE;
+    // A small turn doesn't need any stations in between, as elsewhere along a curved chain
+    const bool at_bend =
+      at_far ? angleBetween(far.in, far.out) > SMOOTH_ANGLE
+             : at_vertex && angleBetween(station.tangent, end.second ? far.out : far.in) > SMOOTH_ANGLE;
     cuts.push_back({static_cast<size_t>(best_segment + (at_far ? 1 : 0)), station, at_bend});
   }
 
@@ -1228,10 +1249,17 @@ bool Builder::buildPath(Path& path) const
   const auto insideCorner = [&](const Station& station, int vertex, double direction) {
     const double available = (mesh.vertices[vertex] - station.edge).norm();
     Station result = station;
-    const Vector3d move = direction * std::min(0.02 * r, available / 4) * station.tangent;
+    // If the sphere rests past the end of the chain, all of the corner is on the other side of it
+    const double distance = available > 0 ? std::min(0.02 * r, available / 4) : 0.02 * r;
+    const Vector3d move = direction * distance * station.tangent;
     result.edge += move;
     result.center += move;
-    for (auto& p : result.profile) p += move + MARGIN / 2 * (p - station.center);
+    for (auto& p : result.profile) {
+      // Next to a curved surface, the contact doesn't move in the same direction as the edge. Nothing
+      // may get closer to the center, since it would then stick out of the surface.
+      const Vector3d outward = (p - station.center).normalized();
+      p += move - std::min(move.dot(outward), 0.0) * outward + MARGIN / 2 * (p - station.center);
+    }
     return result;
   };
   // Where a chain just ends at the edge of some other face, let the fillet end flush with that face
@@ -1318,7 +1346,8 @@ manifold::Manifold Builder::clearSpheres(const manifold::Manifold& pieces, bool 
   for (auto& path : paths) {
     if (path.convex != convex || path.pieces.empty() || path.clear.empty()) continue;
     // Using one original for each path, so that they all have the same ID
-    const auto sphere = manifold::Manifold::Sphere((1 - CLEARANCE) * r, 8 * arc_segments);
+    const auto sphere =
+      manifold::Manifold::Sphere((1 - CLEARANCE) * r, std::min(8 * arc_segments, MAX_CLEAR_SEGMENTS));
     path.ids.push_back(sphere.OriginalID());
     for (const auto& c : path.clear) operands.push_back(sphere.Translate({c[0], c[1], c[2]}));
   }

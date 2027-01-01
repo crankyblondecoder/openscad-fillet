@@ -247,7 +247,7 @@ If it does matter, either:
 | Warning | Meaning |
 |---|---|
 | `found no edges to fillet` | No chain is sharp enough, or there is only one object. Try a smaller `angle`, or `between="all"` |
-| `A sphere with r=... doesn't fit along the edge near [x, y, z]` | That whole chain was left out. Try a smaller `r`. This also happens when two surfaces meet at a very sharp angle. With `output="add"` or `"remove"`, only edges which matter for that output are reported |
+| `A sphere with r=... doesn't fit along the edge near [x, y, z]` | That whole chain was left out. Try a smaller `r`. This also happens when two surfaces meet at a very sharp angle, unless they curve away from each other so that the sphere fits. With `output="add"` or `"remove"`, only edges which matter for that output are reported |
 | `result is empty` | There is nothing to return for this combination of `edges` and `output` |
 | `is only supported for 3D objects` | 2D children are returned unchanged. Use `offset()` instead |
 | `is only supported by the Manifold backend` | Choose Manifold in the preferences, or use `--backend=manifold` |

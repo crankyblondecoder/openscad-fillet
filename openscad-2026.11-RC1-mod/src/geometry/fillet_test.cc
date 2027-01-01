@@ -642,6 +642,89 @@ TEST_CASE("fillet rolls over an edge right next to a corner", "[geometry][fillet
              WithinAbs(0, 1e-6));
 }
 
+TEST_CASE("fillet vanishes where an object touches the edge of a plate", "[geometry][fillet]")
+{
+  // The base of the cone touches the front and back edges of the plate in a single point each
+  const int segments = GENERATE(32, 48, 360);
+  CAPTURE(segments);
+  const std::string shape =
+    "{translate([-30,-20,0])cube([60,40,5]);translate([0,0,5])cylinder(r1=20,r2=0,h=20);}";
+  const std::string args = "r=4,edges=\"concave\",$fn=" + std::to_string(segments);
+  Script script;
+
+  const auto solid = script.eval("fillet(" + args + ")" + shape);
+  REQUIRE(solid);
+  CHECK(script.messages.empty());
+  CHECK(solid->getManifold().Genus() == 0);
+  // Nothing may stick out past the plate
+  const auto box = solid->getManifold().BoundingBox();
+  CHECK_THAT(box.min.y, WithinAbs(-20, 1e-6));
+  CHECK_THAT(box.max.y, WithinAbs(20, 1e-6));
+  // The rest of the edge is still filleted
+  CHECK(solid->getManifold().Volume() >
+        script.volume("$fn=" + std::to_string(segments) + ";union()" + shape) + 30);
+}
+
+TEST_CASE("fillet fits into a narrow wedge between curved surfaces", "[geometry][fillet]")
+{
+  // Two cylinders which hardly overlap. At the edges their surfaces are 7.3 degrees apart
+  const std::string shape = "{cylinder(r=10,h=20);translate([19.98,0,0])cylinder(r=10,h=20);}";
+  Script script;
+  const auto solid = script.eval("fillet(r=4,$fn=180)" + shape);
+  REQUIRE(solid);
+  CHECK(script.messages.empty());
+  CHECK(solid->getManifold().Genus() == 0);
+  // Between the cylinders and a circle touching both, on both sides
+  const double side = 9.99, hypotenuse = 14, height = std::sqrt(hypotenuse * hypotenuse - side * side);
+  const double at_cylinder = std::atan2(height, side), at_sphere = M_PI / 2 - at_cylinder;
+  const double overlap = 100 * std::acos(0.999) - 9.99 * std::sqrt(100 - 9.99 * 9.99);
+  const double area = 2 * (side * height - 100 * at_cylinder - 16 * at_sphere) + overlap;
+  CHECK_THAT(solid->getManifold().Volume() - script.volume("$fn=180;union()" + shape),
+             WithinRel(20 * area, 0.03));
+}
+
+TEST_CASE("fillet makes a corner where the sphere rests past the end of an edge", "[geometry][fillet]")
+{
+  // The rounded corners of a rib, with radius 2, end at the base of a 45 degree cone
+  const double radius = GENERATE(35.9, 36.17, 36.3, 36.6);
+  const int segments = GENERATE(72, 180);
+  CAPTURE(radius, segments);
+  const std::string shape =
+    "{translate([-50,-50,-5])cube([100,100,5]);cylinder(r1=" + std::to_string(radius) +
+    ",r2=" + std::to_string(radius - 20) +
+    ",h=20);translate([-3,20,0])linear_extrude(30)translate([2,2])offset(r=2)square([2,12.67]);}";
+  Script script;
+  const auto solid =
+    script.eval("fillet(r=4,edges=\"concave\",$fn=" + std::to_string(segments) + ")" + shape);
+  REQUIRE(solid);
+  CHECK(script.messages.empty());
+  CHECK(solid->getManifold().Genus() == 0);
+  CHECK(numBadEdges(solid->getManifold()) == 0);
+
+  // Seen from above, the center of the resting sphere is on a circle around the cone, and on one around
+  // the rounded corner of the rib
+  const double around_cone = radius - 4 + 4 * std::sqrt(2), around_rib = 6;
+  const Vector3d rib(1, 34.67, 0);
+  const double distance = rib.norm();
+  const double along =
+    (around_cone * around_cone - around_rib * around_rib + distance * distance) / (2 * distance);
+  const double across = std::sqrt(around_cone * around_cone - along * along);
+  const Vector3d center = (rib * along + Vector3d(34.67, -1, 0) * across) / distance + Vector3d(0, 0, 4);
+  const Vector3d to_rib = (rib + Vector3d(0, 0, 4) - center) / around_rib;
+  const Vector3d to_cone =
+    (Vector3d(-center[0], -center[1], 0) / around_cone - Vector3d(0, 0, 1)) / std::sqrt(2);
+  const Vector3d into_corner = (to_rib + to_cone - Vector3d(0, 0, 1)).normalized();
+  for (const double side : {-1.0, 1.0}) {
+    CAPTURE(side);
+    const auto overlap = [&](const Vector3d& p, double r) {
+      const auto sphere = manifold::Manifold::Sphere(r, 64).Translate({side * p[0], p[1], p[2]});
+      return (solid->getManifold() ^ sphere).Volume() / sphere.Volume();
+    };
+    CHECK_THAT(overlap(center, 3.95), WithinAbs(0, 1e-6));
+    CHECK_THAT(overlap(center + 4.15 * into_corner, 0.1), WithinAbs(1, 1e-6));
+  }
+}
+
 TEST_CASE("fillet leaves children alone if it can't work", "[geometry][fillet]")
 {
   Script script;
