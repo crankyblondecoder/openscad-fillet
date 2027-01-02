@@ -113,6 +113,30 @@ void Mesh::absorbSteps(double width)
     std::vector<Border> ends;
   };
   std::vector<Change> changes;
+  // Normal on the other side of the closest border with the given label
+  const auto closestNormal = [&](const std::vector<Border>& border, int t, int label) {
+    const auto& v = triangles[t];
+    const Vector3d center = (vertices[v[0]] + vertices[v[1]] + vertices[v[2]]) / 3;
+    std::pair<double, double> best = {std::numeric_limits<double>::infinity(), 0};
+    Vector3d normal = normals[t];
+    for (const auto& item : border) {
+      if (labels[item.other] != label) continue;
+      const auto& w = triangles[item.triangle];
+      const Vector3d& from = vertices[w[item.side]];
+      const Vector3d along = vertices[w[(item.side + 1) % 3]] - from;
+      const double squared = along.squaredNorm();
+      const double position =
+        squared > 0 ? std::clamp((center - from).dot(along) / squared, 0.0, 1.0) : 0.0;
+      // With equal distances, use the longest edge
+      const std::pair<double, double> candidate = {(from + along * position - center).norm(),
+                                                   -item.length};
+      if (candidate < best) {
+        best = candidate;
+        normal = normals[item.other];
+      }
+    }
+    return normal;
+  };
   std::vector<bool> seen(num_tri, false);
   for (int start = 0; start < num_tri; start++) {
     if (seen[start]) continue;
@@ -138,6 +162,23 @@ void Mesh::absorbSteps(double width)
     }
     if (border.empty() || 2 * area > width * perimeter) continue;
 
+    // Where the edge of an object almost coincides with another surface, such as the rim of a cylinder
+    // touching a sphere made of facets, slivers of the face behind that edge can stick out. These only
+    // hide where the two surfaces really meet, so let them continue the other face of the same object.
+    const auto continueOwnFace = [&]() {
+      double own_length = 0;
+      for (const auto& item : border) {
+        if (labels[item.other] == labels[start]) own_length += item.length;
+      }
+      // One side along the same object, and the other along something else
+      if (std::min(own_length, perimeter - own_length) < perimeter / 4) return;
+      Change change;
+      change.label = labels[start];
+      for (const int t : face) change.normals.push_back(closestNormal(border, t, change.label));
+      change.face = face;
+      changes.push_back(std::move(change));
+    };
+
     // A step can go around a curve, where each side consists of many short edges. So compare the total
     // length along each object, and let every triangle continue the surface which is closest to it.
     std::map<int, double> lengths;
@@ -145,32 +186,16 @@ void Mesh::absorbSteps(double width)
     const auto longest = std::max_element(
       lengths.begin(), lengths.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
     // The ends of a step can touch anything
-    if (longest->second <= width) continue;
+    if (longest->second <= width) {
+      continueOwnFace();
+      continue;
+    }
 
     Change change;
     change.label = longest->first;
     std::map<int, Vector3d> normal_of;
     for (const int t : face) {
-      const auto& v = triangles[t];
-      const Vector3d center = (vertices[v[0]] + vertices[v[1]] + vertices[v[2]]) / 3;
-      std::pair<double, double> best = {std::numeric_limits<double>::infinity(), 0};
-      Vector3d normal = normals[t];
-      for (const auto& item : border) {
-        if (labels[item.other] != change.label) continue;
-        const auto& w = triangles[item.triangle];
-        const Vector3d& from = vertices[w[item.side]];
-        const Vector3d along = vertices[w[(item.side + 1) % 3]] - from;
-        const double squared = along.squaredNorm();
-        const double position =
-          squared > 0 ? std::clamp((center - from).dot(along) / squared, 0.0, 1.0) : 0.0;
-        // With equal distances, use the longest edge
-        const std::pair<double, double> candidate = {(from + along * position - center).norm(),
-                                                     -item.length};
-        if (candidate < best) {
-          best = candidate;
-          normal = normals[item.other];
-        }
-      }
+      const Vector3d normal = closestNormal(border, t, change.label);
       normal_of[t] = normal;
       change.normals.push_back(normal);
     }
@@ -188,7 +213,10 @@ void Mesh::absorbSteps(double width)
         change.ends.push_back(item);
       }
     }
-    if (sharp || sharp_length > std::max(4 * width, perimeter / 4)) continue;
+    if (sharp || sharp_length > std::max(4 * width, perimeter / 4)) {
+      continueOwnFace();
+      continue;
+    }
     change.face = std::move(face);
     changes.push_back(std::move(change));
   }

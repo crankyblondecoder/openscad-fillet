@@ -19,6 +19,8 @@ struct Mesh {
      Makes faces narrower than the given width a part of the surface next to them, if that continues
      smoothly on the other side. Those are tiny steps, e.g. where objects are slightly offset to avoid
      coincident faces.
+     Also does so where such a face is next to a sharp edge of the same object, with another object on its
+     opposite side. Those are slivers sticking out where the edge almost coincides with that object.
    */
   void absorbSteps(double width);
   /*!

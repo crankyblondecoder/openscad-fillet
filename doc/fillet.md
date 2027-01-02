@@ -47,6 +47,8 @@ The children are first combined, like in a `union()`. Then:
 Objects which only meet at edges flatter than `angle` (30° at most) count as one, so that a fillet can continue
 from one to the other. An example is a box with separate cylinders for its round corners. Steps between them
 smaller than `r`/1000, such as those from using 0.01 mm offsets, are ignored.
+So are parts of a face narrower than that which stick out where the edge of an object almost coincides with
+another surface, such as the rim of a cylinder lying exactly on a sphere.
 
 So a chain which is sharp in one place and nearly flat in another gets a fillet all the way along. It becomes
 narrower where the edge gets flatter, and vanishes where it is flat.

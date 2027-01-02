@@ -617,6 +617,33 @@ TEST_CASE("fillet ignores tiny steps around a curve", "[geometry][fillet]")
   }
 }
 
+TEST_CASE("fillet ignores slivers of a face behind an edge", "[geometry][fillet]")
+{
+  // The rim of the cone is exactly on the sphere, so it sticks out of the facets in many places. There,
+  // tiny parts of the cone's base are visible, which face away from the fillet.
+  const std::string shape =
+    "{sphere(r=42.6725);rotate([0,-30,0])translate([0,0,sqrt(42.6725^2-35^2)])"
+    "cylinder(h=80,d1=70,d2=80);}";
+  const std::string settings = "$fa=3;$fs=0.4;";
+  Script script;
+
+  const auto solid = script.eval(settings + "fillet(r=20,edges=\"concave\")" + shape);
+  REQUIRE(solid);
+  CHECK(script.messages.empty());
+  CHECK(solid->getManifold().Genus() == 0);
+  CHECK(numFolds(solid->getManifold(), 1e-3) == 0);
+
+  // The same as with a cone starting well inside of the sphere
+  const std::string deeper =
+    "{sphere(r=42.6725);rotate([0,-30,0])translate([0,0,sqrt(42.6725^2-35^2)-8])"
+    "cylinder(h=88,d1=69,d2=80);}";
+  const double added =
+    script.added("r=20,edges=\"concave\",$fa=3,$fs=0.4", "{$fa=3;$fs=0.4;union()" + shape + "}");
+  const double expected =
+    script.added("r=20,edges=\"concave\",$fa=3,$fs=0.4", "{$fa=3;$fs=0.4;union()" + deeper + "}");
+  CHECK_THAT(added, WithinRel(expected, 0.02));
+}
+
 TEST_CASE("fillet rolls over an edge right next to a corner", "[geometry][fillet]")
 {
   // The sphere touching the plate, wall and rib rests on the front edge of the plate. From there it
